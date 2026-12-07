@@ -2006,8 +2006,11 @@ body.app-excel .main-shell {
 /* ---------------- 手机/平板端响应式自适应 ---------------- */
 @media (max-width: 900px) {
   html, body {
-    height: 100dvh;
-    overflow: hidden;
+    height: auto;
+    min-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-text-size-adjust: 100%;
   }
 
   .titlebar {
@@ -2024,6 +2027,7 @@ body.app-excel .main-shell {
   .titlebar-left, .titlebar-right {
     width: 100%;
     justify-content: space-between;
+    gap: 6px;
   }
 
   .app-switcher {
@@ -2034,7 +2038,12 @@ body.app-excel .main-shell {
   .app-switch-btn {
     flex: 1;
     justify-content: center;
-    padding: 4px 6px;
+    padding: 5px 4px;
+    font-size: 11.5px;
+  }
+
+  .mode-btn, .top-util-btn {
+    padding: 4px 8px;
     font-size: 11.5px;
   }
 
@@ -2043,43 +2052,92 @@ body.app-excel .main-shell {
     -webkit-overflow-scrolling: touch;
   }
 
+  .ribbon-tab {
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+
   .ribbon-panel {
-    height: 88px;
+    height: 86px;
     -webkit-overflow-scrolling: touch;
   }
 
   .rb-btn.large {
-    height: 60px;
+    height: 58px;
     min-width: 44px;
     padding: 3px 5px;
   }
 
+  /* 修复手机端 Excel 公式栏：防止输入框撑宽把确认按钮挤出屏幕 */
+  .excel-formula-bar {
+    height: 36px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  .name-box {
+    width: 44px;
+    height: 26px;
+    flex-shrink: 0;
+    font-size: 12px;
+  }
+
+  .fx-btn {
+    width: 24px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+
+  .formula-input {
+    min-width: 0;
+    flex: 1;
+    height: 28px;
+    font-size: 14px;
+    padding: 0 6px;
+  }
+
+  .formula-ok-btn {
+    width: 40px;
+    height: 28px;
+    flex-shrink: 0;
+    background: #217346;
+    color: #FFFFFF;
+    border-color: #217346;
+    font-size: 14px;
+  }
+
+  /* 手机端采用自然上下流式布局，软键盘弹出不挤压表格和题目 */
   .main-shell,
   body.app-excel .main-shell {
     flex-direction: column;
-    height: calc(100dvh - 70px - 30px - 88px - 22px);
-  }
-
-  body.app-excel .main-shell {
-    height: calc(100dvh - 70px - 30px - 88px - 28px - 22px);
+    height: auto;
+    overflow: visible;
   }
 
   .workspace-stage {
-    flex: 1.1;
-    min-height: 220px;
+    flex: none;
+    height: 340px;
+    min-height: 280px;
   }
 
   .study-sidebar {
     width: 100%;
-    flex: 1;
-    min-height: 200px;
+    flex: none;
+    height: auto;
+    min-height: 280px;
+    overflow: visible;
     border-left: none;
     border-top: 2px solid #C8C8C8;
   }
 
   .sidebar-panel {
-    padding: 8px 10px;
-    gap: 6px;
+    padding: 10px 12px 20px;
+    gap: 8px;
+    overflow: visible;
+  }
+
+  .task-list, .action-log {
+    max-height: 260px;
   }
 
   .word-ruler, .word-nav-pane {
@@ -2093,8 +2151,12 @@ body.app-excel .main-shell {
   .word-page,
   .word-page.landscape {
     width: 100%;
-    min-height: 360px;
-    padding: 18px 16px;
+    min-height: 280px;
+    padding: 16px 14px;
+  }
+
+  .excel-cell {
+    width: 76px;
   }
 
   .ppt-thumbs-pane {
@@ -2135,13 +2197,26 @@ body.app-excel .main-shell {
   }
 
   .statusbar {
-    height: 22px;
+    height: 24px;
     font-size: 10.5px;
     padding: 0 8px;
   }
 
   .status-views {
     display: none;
+  }
+
+  .office-dialog, .cheatsheet-modal {
+    width: 95vw;
+    max-height: 86dvh;
+  }
+
+  .backstage-sidebar {
+    width: 118px;
+  }
+
+  .backstage-content {
+    padding: 18px 14px;
   }
 }
 
@@ -5189,6 +5264,10 @@ window.ExcelEngine = (function () {
 
     el.excelNameBox.value = x.selected;
     el.excelFormulaInput.value = x.cells[x.selected] || "";
+    const selCellEl = el.excelTable.querySelector(".excel-cell.selected");
+    if (selCellEl && typeof selCellEl.scrollIntoView === "function") {
+      selCellEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   }
 
   function selectExcelCell(ref) {
@@ -5197,13 +5276,27 @@ window.ExcelEngine = (function () {
     updateStatusBar();
   }
 
+  function normalizeFormulaInput(val) {
+    const trimmed = String(val || "").trim();
+    if (!trimmed.startsWith("=") && !trimmed.startsWith("＝")) return val;
+    return trimmed
+      .replace(/^＝/, "=")
+      .replace(/（/g, "(")
+      .replace(/）/g, ")")
+      .replace(/，/g, ",")
+      .replace(/：/g, ":")
+      .replace(/[“”]/g, '"');
+  }
+
   function commitExcelFormula() {
     const ref = state.excel.selected;
-    state.excel.cells[ref] = el.excelFormulaInput.value;
+    const normalized = normalizeFormulaInput(el.excelFormulaInput.value);
+    el.excelFormulaInput.value = normalized;
+    state.excel.cells[ref] = normalized;
     renderExcelGrid();
     const res = window.ExcelEngine.evaluateCell(ref, state.excel.cells);
     showToast(`${ref} 已更新，计算结果：${res}`);
-    pushLog(`[Excel 2016] 在 ${ref} 输入 ${el.excelFormulaInput.value || "(空)"} → 结果 ${res}`);
+    pushLog(`[Excel 2016] 在 ${ref} 输入 ${normalized || "(空)"} → 结果 ${res}`);
     checkExamTask("excel-formula-commit");
     updateStatusBar();
   }
@@ -6225,8 +6318,15 @@ window.ExcelEngine = (function () {
 
     // Excel 公式栏
     el.excelFormulaInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
+        commitExcelFormula();
+      }
+    });
+    el.excelFormulaInput.addEventListener("change", () => {
+      const ref = state.excel.selected;
+      const normalized = normalizeFormulaInput(el.excelFormulaInput.value);
+      if ((state.excel.cells[ref] || "") !== normalized) {
         commitExcelFormula();
       }
     });
